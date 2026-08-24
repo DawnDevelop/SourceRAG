@@ -23,6 +23,21 @@ def make_hit(cid, text="some code", score=None, **overrides):
     return hit
 
 
+class TestApiVersionQuery:
+    def test_models_route_gets_api_version(self):
+        query = main.api_version_query("https://res.services.ai.azure.com/models")
+        assert query == {"api-version": "2024-05-01-preview"}
+
+    def test_trailing_slash_still_detected(self):
+        assert main.api_version_query("https://res.services.ai.azure.com/models/") is not None
+
+    def test_openai_v1_route_gets_none(self):
+        assert main.api_version_query("https://res.services.ai.azure.com/openai/v1/") is None
+
+    def test_models_elsewhere_in_path_is_not_the_route(self):
+        assert main.api_version_query("http://localhost:1234/models/v1") is None
+
+
 class TestTokenizeQuery:
     def test_identifiers_extracted_and_or_joined(self):
         assert main.tokenize_query("TestAuthenticationHandler claims") == "TestAuthenticationHandler OR claims"

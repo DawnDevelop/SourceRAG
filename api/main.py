@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from openai import OpenAI
 
@@ -35,7 +35,19 @@ HIT_COLUMNS = (
 DEFAULT_DUPLICATE_MIN_CHARS = 200
 MAX_DUPLICATE_CLUSTERS = 200
 
-client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+def api_version_query(base_url):
+    """Azure's Model Inference route (.../models) requires an explicit
+    api-version query parameter, while the OpenAI-compatible /openai/v1 route
+    uses implicit versioning and takes none. Derived from the URL rather than
+    configured: a query string inside the base URL itself would not survive
+    the SDK's path join (it appends /embeddings after it)."""
+    if base_url.rstrip("/").endswith("/models"):
+        return {"api-version": "2024-05-01-preview"}
+    return None
+
+
+client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY,
+                default_query=api_version_query(LLM_BASE_URL))
 
 
 class IndexNotReady(Exception):
@@ -219,7 +231,10 @@ def search_chunks(q: str, top_k: int = 8, repo: Optional[str] = None, language: 
     # Qwen3-Embedding: queries need an instruction + "Query:" prefix for best
     # retrieval quality (documents are embedded with only a path header).
     instruct = "Instruct: Given a code search query, retrieve relevant source code snippets\nQuery:"
-    vector = client.embeddings.create(model=EMBED_MODEL, input=[f"{instruct}{q}"]).data[0].embedding
+    # encoding_format explicit: the SDK otherwise requests base64, which not
+    # every Azure route supports for every model.
+    vector = client.embeddings.create(model=EMBED_MODEL, input=[f"{instruct}{q}"],
+                                      encoding_format="float").data[0].embedding
     vec_literal = "[" + ",".join(map(str, vector)) + "]"
 
     with get_conn() as conn:
@@ -458,8 +473,7 @@ mcp_transport_security = TransportSecuritySettings(
 )
 
 print(f"[mcp] transport security allowed hosts: {mcp_transport_security.allowed_hosts}", flush=True)
-mcp = FastMCP("sourcerag", streamable_http_path="/",
-              transport_security=mcp_transport_security, **mcp_auth_args)
+mcp = MCPServer("sourcerag", **mcp_auth_args)
 
 
 @mcp.tool()
@@ -625,7 +639,10 @@ def find_definition(name: str, repo: str = "", language: str = "",
                             path_contains or None, top_k, max_chars)
 
 
-mcp_app = mcp.streamable_http_app()
+# Since mcp 2.0, transport parameters belong here rather than on the server
+# constructor (auth stays on the constructor).
+mcp_app = mcp.streamable_http_app(streamable_http_path="/",
+                                  transport_security=mcp_transport_security)
 
 
 @asynccontextmanager

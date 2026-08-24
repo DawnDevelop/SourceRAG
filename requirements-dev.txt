@@ -3,3 +3,7 @@
 -r api/requirements.txt
 -r indexer/requirements.txt
 pytest==8.3.4
+# openai>=3 runs on httpx2 and no longer pulls in httpx, but the tests still
+# need it: Starlette's TestClient is httpx-based, and test_chunk_and_embed
+# fabricates 429 responses from httpx objects.
+httpx==0.28.1

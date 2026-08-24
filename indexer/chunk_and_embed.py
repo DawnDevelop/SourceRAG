@@ -111,7 +111,19 @@ MAX_FILE_BYTES = 1_000_000
 # pgvector's HNSW index supports at most 2000 dimensions with vector_cosine_ops.
 PGVECTOR_HNSW_MAX_DIM = 2000
 
-client = OpenAI(base_url=LM_BASE_URL, api_key=LM_API_KEY)
+def api_version_query(base_url):
+    """Azure's Model Inference route (.../models) requires an explicit
+    api-version query parameter, while the OpenAI-compatible /openai/v1 route
+    uses implicit versioning and takes none. Derived from the URL rather than
+    configured: a query string inside the base URL itself would not survive
+    the SDK's path join (it appends /embeddings after it)."""
+    if base_url.rstrip("/").endswith("/models"):
+        return {"api-version": "2024-05-01-preview"}
+    return None
+
+
+client = OpenAI(base_url=LM_BASE_URL, api_key=LM_API_KEY,
+                default_query=api_version_query(LM_BASE_URL))
 embed_semaphore = threading.Semaphore(EMBED_CONCURRENCY)
 print_lock = threading.Lock()
 state_lock = threading.Lock()
@@ -657,7 +669,8 @@ def embed_batch(texts):
 def _embed_with_retry(texts):
     for attempt in range(EMBED_MAX_RETRIES):
         try:
-            resp = client.embeddings.create(model=EMBED_MODEL, input=texts)
+            resp = client.embeddings.create(model=EMBED_MODEL, input=texts,
+                                            encoding_format="float")
             return [d.embedding for d in resp.data]
         except RateLimitError as e:
             _rate_limit_backoff(e, attempt)
