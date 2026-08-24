@@ -9,6 +9,15 @@ from openai import RateLimitError
 import chunk_and_embed as cae
 
 
+class TestApiVersionQuery:
+    def test_models_route_gets_api_version(self):
+        query = cae.api_version_query("https://res.services.ai.azure.com/models")
+        assert query == {"api-version": "2024-05-01-preview"}
+
+    def test_openai_v1_route_gets_none(self):
+        assert cae.api_version_query("https://res.services.ai.azure.com/openai/v1/") is None
+
+
 class TestPathIsSkipped:
     def test_normal_source_file(self):
         assert not cae.path_is_skipped("src/services/auth.py")
@@ -451,7 +460,7 @@ class TestEmbedBatchRateLimitRetry:
         monkeypatch.setattr(cae.time, "sleep", sleeps.append)
         attempts = []
 
-        def create(model, input):
+        def create(model, input, **kwargs):
             attempts.append(model)
             if len(attempts) < 3:
                 raise self._make_429()
@@ -468,7 +477,7 @@ class TestEmbedBatchRateLimitRetry:
         monkeypatch.setattr(cae.time, "sleep", sleeps.append)
         attempts = []
 
-        def create(model, input):
+        def create(model, input, **kwargs):
             attempts.append(model)
             if len(attempts) < 2:
                 raise self._make_429(headers={"retry-after": "17"})
@@ -482,7 +491,7 @@ class TestEmbedBatchRateLimitRetry:
     def test_raises_after_attempts_exhausted(self, monkeypatch):
         monkeypatch.setattr(cae.time, "sleep", lambda s: None)
 
-        def create(model, input):
+        def create(model, input, **kwargs):
             raise self._make_429()
 
         monkeypatch.setattr(cae.client.embeddings, "create", create)
